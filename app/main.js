@@ -1,4 +1,6 @@
 const { app, BrowserWindow, ipcMain } = require('electron')
+const path = require('path')
+const { cliArgs, parseArgs, buildServerOptions } = require('./options')
 
 let win
 let notFoundList = new Map()
@@ -9,11 +11,15 @@ var colors     = require('colors/safe'),
     portfinder = require('portfinder'),
     opener     = require('opener'),
     fs         = require('fs'),
-    argv       = require('optimist')
-      .boolean('cors')
-      .boolean('log-ip')
-      .argv;
+    argv       = parseArgs(cliArgs(process.argv, app.isPackaged));
 var ifaces = os.networkInterfaces();
+
+// ウインドウが閉じられた後にログが来ても落ちないようにする
+function send(channel, message) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(channel, message);
+  }
+}
 
 
 if (argv.h || argv.help) {
@@ -82,11 +88,11 @@ if (!argv.s && !argv.silent) {
           date, ip, colors.red(req.method), colors.red(req.url),
           colors.red(error.status.toString()), colors.red(error.message)
         );
-        win.webContents.send('terminal', `[${date}] ${ip} "${req.method} ${req.url}" Error (${error.status.toString()}): "${error.message}"`);
+        send('terminal', `[${date}] ${ip} "${req.method} ${req.url}" Error (${error.status.toString()}): "${error.message}"`);
 
         if(req.method == 'GET' && error.status.toString() == '404' && !notFoundList.has(req.url)){
           notFoundList.set(req.url,req.url);
-          win.webContents.send('addNotFoundList', `${req.method} ${req.url}`);
+          send('addNotFoundList', `${req.method} ${req.url}`);
         }
 
       }
@@ -96,7 +102,7 @@ if (!argv.s && !argv.silent) {
           date, ip, colors.cyan(req.method), colors.cyan(req.url),
           req.headers['user-agent']
         );
-        win.webContents.send('terminal', `[${date}] ${ip} "${req.method} ${req.url}" ${req.headers['user-agent']}`);
+        send('terminal', `[${date}] ${ip} "${req.method} ${req.url}" ${req.headers['user-agent']}`);
       }
     }
   };
@@ -116,41 +122,15 @@ if (version) {
 
 
 function listen(port) {
-  var options = {
-    root: argv._[0],
-    cache: argv.c,
-    timeout: argv.t,
-    showDir: argv.d,
-    autoIndex: argv.i,
-    gzip: argv.g || argv.gzip,
-    brotli: argv.b || argv.brotli,
-    robots: argv.r || argv.robots,
-    ext: argv.e || argv.ext,
-    logFn: logger.request,
-    proxy: proxy,
-    showDotfiles: argv.dotfiles,
-    username: argv.username || process.env.NODE_HTTP_SERVER_USERNAME,
-    password: argv.password || process.env.NODE_HTTP_SERVER_PASSWORD
-  };
-
-  if (argv.cors) {
-    options.cors = true;
-    if (typeof argv.cors === 'string') {
-      options.corsHeaders = argv.cors;
-    }
-  }
+  var options = buildServerOptions(argv, process.env, logger.request);
 
   if (ssl) {
-    options.https = {
-      cert: argv.C || argv.cert || 'cert.pem',
-      key: argv.K || argv.key || 'key.pem'
-    };
     try {
       fs.lstatSync(options.https.cert);
     }
     catch (err) {
       logger.info(colors.red('Error: Could not find certificate ' + options.https.cert));
-      win.webContents.send('terminal', 'Error: Could not find certificate ' + options.https.cert);
+      send('terminal', 'Error: Could not find certificate ' + options.https.cert);
       process.exit(1);
     }
     try {
@@ -158,7 +138,7 @@ function listen(port) {
     }
     catch (err) {
       logger.info(colors.red('Error: Could not find private key ' + options.https.key));
-      win.webContents.send('terminal', 'Error: Could not find private key ' + options.https.key);
+      send('terminal', 'Error: Could not find private key ' + options.https.key);
       process.exit(1);
     }
   }
@@ -173,20 +153,20 @@ function listen(port) {
       ssl ? (colors.yellow(' through') + colors.cyan(' https')) : '',
       colors.yellow('\nAvailable on:')
     ].join(''));
-    win.webContents.send('terminal', [('serving '),
+    send('terminal', [('serving '),
       (server.root), ssl ? ((' through') + (' https')) : '', ('\nAvailable on:')
     ].join(''));
 
     if (argv.a && host !== '0.0.0.0') {
       logger.info(('  ' + protocol + canonicalHost + ':' + colors.green(port.toString())));
-      win.webContents.send('terminal', '  ' + protocol + canonicalHost + ':' + port.toString());
+      send('terminal', '  ' + protocol + canonicalHost + ':' + port.toString());
     }
     else {
       Object.keys(ifaces).forEach(function (dev) {
         ifaces[dev].forEach(function (details) {
           if (details.family === 'IPv4') {
             logger.info(('  ' + protocol + details.address + ':' + colors.green(port.toString())));
-            win.webContents.send('terminal', ('  ' + protocol + details.address + ':' + port.toString()));
+            send('terminal', ('  ' + protocol + details.address + ':' + port.toString()));
           }
         });
       });
@@ -194,18 +174,18 @@ function listen(port) {
 
     if (typeof proxy === 'string') {
       logger.info('Unhandled requests will be served from: ' + proxy);
-      win.webContents.send('terminal', 'Unhandled requests will be served from: ' + proxy);
+      send('terminal', 'Unhandled requests will be served from: ' + proxy);
     }
 
     logger.info('Hit CTRL-C to stop the server');
-    win.webContents.send('terminal', 'Close to stop the server');
+    send('terminal', 'Close to stop the server');
     if (argv.o) {
       var openUrl = protocol + canonicalHost + ':' + port;
       if (typeof argv.o === 'string') {
         openUrl += argv.o[0] === '/' ? argv.o : '/' + argv.o;
       }
       logger.info('open: ' + openUrl);
-      win.webContents.send('terminal', 'open: ' + openUrl);
+      send('terminal', 'open: ' + openUrl);
       opener(openUrl);
     }
   });
@@ -227,7 +207,7 @@ function createWindow() {
         width: 700,
         height: 800,
         webPreferences: {
-            nodeIntegration: true, //Electron6から必要らしい
+            preload: path.join(__dirname, 'preload.js'),
         }
     })
 
@@ -237,7 +217,6 @@ function createWindow() {
     //デバッグ画面表示
     // win.webContents.openDevTools()
     let contents = win.webContents
-    console.log(contents)
     contents.on('did-finish-load', () => {
       if (!port) {
         portfinder.basePort = 8080;
