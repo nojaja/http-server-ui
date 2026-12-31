@@ -60,12 +60,15 @@
     }
   },
   "overrides": {
-    "tar": "^8.1.8",
-    "@electron/asar": "^4.3.4",
+    "tar": "^8.1.9",
+    "@electron/asar": {
+      ".": "^4.3.4",
+      "minimatch": "^11.0.31"
+    },
     "app-builder-lib": {
-      "minimatch": "^11.0.13",
+      "minimatch": "^11.0.31",
       "@electron/universal": {
-        "minimatch": "^11.0.13",
+        "minimatch": "^11.0.31",
         "dir-compare": {
           "minimatch": "^3.1.5"
         }
