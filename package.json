@@ -1,6 +1,6 @@
 {
   "name": "http-server-ui",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "http-server-ui",
   "main": "app/main.js",
   "scripts": {
@@ -63,7 +63,8 @@
     "tar": "^8.1.9",
     "@electron/asar": {
       ".": "^4.3.4",
-      "minimatch": "^11.0.31"
+      "minimatch": "^11.0.31",
+      "glob": "^15.0.20"
     },
     "app-builder-lib": {
       "minimatch": "^11.0.31",
